@@ -1,0 +1,110 @@
+import tkinter as tk
+from tkinter import ttk
+import serial
+import threading
+
+class UngDungGiamSat:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Giám sát nhiệt độ LM35")
+        self.serial_port = None
+        self.is_reading = False
+
+        # --- GIAO DIỆN CHÍNH ---
+        tk.Label(root, text="GIÁM SÁT NHIỆT ĐỘ LM35", font=("Arial", 14, "bold")).pack(pady=10)
+
+        # 1. Khung cấu hình
+        frame_config = tk.LabelFrame(root, text="Cấu hình kết nối")
+        frame_config.pack(padx=10, pady=5, fill="x")
+
+        tk.Label(frame_config, text="Cổng COM:").grid(row=0, column=0, padx=5, pady=5)
+        self.com_cb = ttk.Combobox(frame_config, values=["COM1", "COM2", "COM3"], width=10)
+        self.com_cb.set("COM2") # Mặc định nghe ở COM2
+        self.com_cb.grid(row=0, column=1, padx=5, pady=5)
+
+        tk.Label(frame_config, text="Baud rate:").grid(row=1, column=0, padx=5, pady=5)
+        self.baud_cb = ttk.Combobox(frame_config, values=["9600", "115200"], width=10)
+        self.baud_cb.set("9600")
+        self.baud_cb.grid(row=1, column=1, padx=5, pady=5)
+
+        self.btn_connect = tk.Button(frame_config, text="Kết nối", command=self.connect)
+        self.btn_connect.grid(row=0, column=2, rowspan=2, padx=10)
+
+        self.btn_disconnect = tk.Button(frame_config, text="Ngắt kết nối", command=self.disconnect, state=tk.DISABLED)
+        self.btn_disconnect.grid(row=0, column=3, rowspan=2, padx=5)
+
+        self.lbl_conn_status = tk.Label(root, text="Chưa kết nối", fg="gray")
+        self.lbl_conn_status.pack()
+
+        # 2. Khung hiển thị dữ liệu
+        frame_data = tk.LabelFrame(root, text="Dữ liệu cảm biến")
+        frame_data.pack(padx=10, pady=5, fill="x")
+
+        tk.Label(frame_data, text="Nhiệt độ hiện tại:").pack(pady=5)
+        self.lbl_temp = tk.Label(frame_data, text="-- °C", font=("Arial", 28, "bold"))
+        self.lbl_temp.pack(pady=5)
+
+        self.lbl_alert = tk.Label(frame_data, text="Trạng thái: --", fg="green")
+        self.lbl_alert.pack(pady=5)
+
+        # 3. Khung dữ liệu thô
+        frame_raw = tk.LabelFrame(root, text="Dữ liệu nhận được")
+        frame_raw.pack(padx=10, pady=5, fill="x")
+        self.lbl_raw = tk.Label(frame_raw, text="...")
+        self.lbl_raw.pack(pady=5)
+
+    # --- HÀM XỬ LÝ ---
+    def connect(self):
+        try:
+            # Mở cổng COM
+            self.serial_port = serial.Serial(self.com_cb.get(), int(self.baud_cb.get()), timeout=1)
+            self.is_reading = True
+            
+            # Đổi trạng thái nút bấm
+            self.btn_connect.config(state=tk.DISABLED)
+            self.btn_disconnect.config(state=tk.NORMAL)
+            self.lbl_conn_status.config(text=f"Đã kết nối {self.com_cb.get()}", fg="green")
+
+            # Khởi tạo luồng (Thread) chạy ngầm để đọc dữ liệu liên tục
+            self.thread = threading.Thread(target=self.read_serial, daemon=True)
+            self.thread.start()
+        except Exception as e:
+            self.lbl_conn_status.config(text="Lỗi: Không thể mở cổng COM!", fg="red")
+
+    def disconnect(self):
+        self.is_reading = False
+        if self.serial_port:
+            self.serial_port.close()
+        self.btn_connect.config(state=tk.NORMAL)
+        self.btn_disconnect.config(state=tk.DISABLED)
+        self.lbl_conn_status.config(text="Đã ngắt kết nối", fg="gray")
+
+    def read_serial(self):
+        while self.is_reading:
+            try:
+                if self.serial_port.in_waiting > 0:
+                    # Đọc 1 dòng từ COM, giải mã và xóa khoảng trắng thừa
+                    data = self.serial_port.readline().decode('utf-8').strip()
+                    self.lbl_raw.config(text=data) # Hiển thị dữ liệu thô
+                    
+                    # Bóc tách dữ liệu nếu đúng định dạng "TEMP:xx"
+                    if data.startswith("TEMP:"):
+                        temp = float(data.split(":")[1])
+                        self.lbl_temp.config(text=f"{temp} °C")
+                        
+                        # Logic cảnh báo nhiệt độ theo đề bài
+                        if temp > 40:
+                            self.lbl_alert.config(text="CẢNH BÁO: Nhiệt độ cao!", fg="red")
+                            self.lbl_temp.config(fg="red")
+                        else:
+                            self.lbl_alert.config(text="Trạng thái: Bình thường", fg="green")
+                            self.lbl_temp.config(fg="black")
+            except:
+                pass
+
+# Khởi chạy ứng dụng
+if __name__ == "__main__":
+    root = tk.Tk()
+    root.geometry("380x380")
+    app = UngDungGiamSat(root)
+    root.mainloop()
